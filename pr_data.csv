@@ -1,7 +1,8 @@
 pr_number,head_repo,created_at,pr_updated_at,is_draft,review_requested_at,reviewing_internally_at,closed_at,last_relevant_actor,last_relevant_at,is_googles_turn
-5614,google/xls,2026-12-04T23:01:35Z,2026-12-04T23:01:35Z,True,,,,,,
+5615,google/xls,2026-12-05T01:19:23Z,2026-12-05T01:19:23Z,True,,,,,,
+5614,google/xls,2026-12-04T23:01:35Z,2026-12-05T00:16:42Z,True,,,2026-12-05T00:16:41Z,,,
 5613,google/xls,2026-12-04T22:41:57Z,2026-12-04T22:41:57Z,True,,,,,,
-5612,google/xls,2026-12-04T22:29:34Z,2026-12-04T22:29:34Z,True,,,,,,
+5612,google/xls,2026-12-04T22:29:34Z,2026-12-05T00:51:52Z,True,,,2026-12-05T00:51:51Z,,,
 5611,google/xls,2026-12-03T20:38:09Z,2026-12-03T21:32:36Z,True,,,2026-12-03T21:32:34Z,,,
 5610,dacsson/xls,2026-12-03T16:07:02Z,2026-12-04T17:27:04Z,False,2026-12-04T00:22:51Z,2026-12-04T15:47:19Z,2026-12-04T17:27:04Z,,,
 5609,ansidu/xls,2026-12-03T13:56:51Z,2026-12-03T21:41:25Z,False,2026-12-03T21:07:36Z,2026-12-03T21:07:47Z,2026-12-03T21:41:25Z,,,
@@ -13,7 +14,7 @@ pr_number,head_repo,created_at,pr_updated_at,is_draft,review_requested_at,review
 5603,google/xls,2026-12-02T15:01:36Z,2026-12-04T14:21:21Z,True,,,,,,
 5602,google/xls,2026-12-01T23:54:43Z,2026-12-01T23:54:43Z,True,,,,,,
 5601,google/xls,2026-12-01T23:06:20Z,2026-12-02T00:00:57Z,True,,,,,,
-5600,google/xls,2026-12-01T23:04:37Z,2026-12-04T03:30:45Z,True,,,,,,
+5600,google/xls,2026-12-01T23:04:37Z,2026-12-05T03:00:18Z,True,,,2026-12-05T03:00:18Z,,,
 5599,google/xls,2026-12-01T22:10:31Z,2026-12-02T19:06:03Z,True,,,2026-12-02T19:06:00Z,,,
 5598,google/xls,2026-12-01T21:53:51Z,2026-12-01T23:09:12Z,True,,,2026-12-01T23:09:11Z,,,
 5597,google/xls,2026-12-01T21:09:05Z,2026-12-02T01:08:10Z,True,,,2026-12-02T01:08:10Z,,,
@@ -147,7 +148,7 @@ pr_number,head_repo,created_at,pr_updated_at,is_draft,review_requested_at,review
 5462,google/xls,2026-11-19T00:37:53Z,2026-11-19T00:37:53Z,True,,,,,,
 5461,google/xls,2026-11-18T23:57:30Z,2026-11-19T02:40:43Z,True,,,2026-11-19T02:40:41Z,,,
 5460,google/xls,2026-11-18T23:56:15Z,2026-11-23T20:01:04Z,True,,,2026-11-23T20:01:02Z,,,
-5459,google/xls,2026-11-18T23:14:49Z,2026-11-18T23:14:49Z,True,,,,,,
+5459,google/xls,2026-11-18T23:14:49Z,2026-12-05T00:39:12Z,True,,,2026-12-05T00:39:11Z,,,
 5458,xlsynth/xlsynth,2026-11-18T23:04:43Z,2026-11-23T15:56:15Z,False,2026-11-23T15:56:15Z,,,ericastor,2026-11-23T15:56:15Z,False
 5457,google/xls,2026-11-18T22:29:16Z,2026-11-19T18:46:47Z,True,,,2026-11-19T18:46:46Z,,,
 5456,google/xls,2026-11-18T22:27:33Z,2026-11-19T13:04:55Z,True,,,2026-11-19T13:04:54Z,,,
@@ -1656,7 +1657,7 @@ pr_number,head_repo,created_at,pr_updated_at,is_draft,review_requested_at,review
 3816,antmicro/xls,2026-02-10T10:04:57Z,2026-04-03T16:51:49Z,False,2026-02-18T07:25:02Z,2026-02-24T13:18:58Z,2026-04-03T16:51:49Z,,,
 3815,google/xls,2026-02-09T20:17:39Z,,True,,,2026-02-11T17:17:15Z,,,
 3814,google/xls,2026-02-09T19:17:36Z,,True,,,2026-02-10T20:56:27Z,,,
-3813,alirezazd/xls-eco,2026-02-09T17:03:37Z,2026-11-20T07:33:06Z,False,2026-02-11T15:04:18Z,2026-06-08T22:30:12Z,,alirezazd,2026-11-20T07:31:52Z,True
+3813,alirezazd/xls-eco,2026-02-09T17:03:37Z,2026-12-05T03:43:49Z,False,2026-02-11T15:04:18Z,2026-06-08T22:30:12Z,,alirezazd,2026-12-05T03:43:49Z,True
 3812,google/xls,2026-02-07T19:26:48Z,,True,,,2026-02-09T08:19:43Z,,,
 3811,google/xls,2026-02-07T19:15:17Z,,True,,,2026-02-09T19:15:51Z,,,
 3810,google/xls,2026-02-06T23:27:55Z,,True,,,2026-02-11T00:00:06Z,,,
