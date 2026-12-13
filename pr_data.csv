@@ -1,4 +1,5 @@
 pr_number,head_repo,created_at,pr_updated_at,is_draft,review_requested_at,reviewing_internally_at,closed_at,last_relevant_actor,last_relevant_at,is_googles_turn
+5723,xlsynth/xlsynth,2026-12-13T09:22:45Z,2026-12-13T09:53:48Z,False,2026-12-13T09:53:48Z,,,cdleary,2026-12-13T09:53:48Z,True
 5722,google/xls,2026-12-12T02:19:39Z,2026-12-12T02:19:39Z,True,,,,,,
 5721,google/xls,2026-12-12T01:55:58Z,2026-12-12T01:55:58Z,True,,,,,,
 5720,google/xls,2026-12-12T01:32:20Z,2026-12-12T02:48:02Z,True,,,2026-12-12T02:48:01Z,,,
@@ -31,7 +32,7 @@ pr_number,head_repo,created_at,pr_updated_at,is_draft,review_requested_at,review
 5693,google/xls,2026-12-11T19:39:23Z,2026-12-11T19:39:23Z,True,,,,,,
 5692,google/xls,2026-12-11T19:35:45Z,2026-12-11T19:35:45Z,True,,,,,,
 5690,google/xls,2026-12-11T17:32:25Z,2026-12-11T19:26:44Z,True,,,2026-12-11T19:26:40Z,,,
-5689,google/xls,2026-12-11T16:56:50Z,2026-12-11T16:56:50Z,True,,,,,,
+5689,google/xls,2026-12-11T16:56:50Z,2026-12-13T08:09:24Z,True,,,2026-12-13T08:09:20Z,,,
 5688,google/xls,2026-12-11T15:19:45Z,2026-12-11T18:01:17Z,True,,,2026-12-11T18:01:16Z,,,
 5687,google/xls,2026-12-10T21:12:05Z,2026-12-12T00:05:30Z,True,,,2026-12-12T00:05:30Z,,,
 5686,google/xls,2026-12-10T21:10:23Z,2026-12-12T01:32:37Z,True,,,2026-12-12T01:32:35Z,,,
