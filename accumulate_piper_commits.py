@@ -18,9 +18,9 @@ Usage:
 
     python accumulate_piper_commits.py --repo /path/to/google/xls
 
-If --repo is omitted, the script attempts to use the current working directory
-as the target repository. The CSV is written to 'piper_commits.csv' in the
-current working directory.
+The source checkout must have full history. The default output is
+'piper_commits.csv' in the current working directory. An empty scan leaves
+the output untouched.
 """
 
 from __future__ import annotations
@@ -28,7 +28,6 @@ from __future__ import annotations
 import argparse
 import csv
 import logging
-import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -41,6 +40,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 
 
 PIPER_FOOTER_RE = re.compile(r"^PiperOrigin-RevId:\s*(\d+)\s*$", re.MULTILINE)
+DEFAULT_OUTPUT = Path("piper_commits.csv")
 
 
 @dataclass(frozen=True)
@@ -92,6 +92,9 @@ def scan_piper_commits(repo: Path) -> List[PiperCommit]:
 
     The list is sorted by committed_at descending (newest first).
     """
+    if _run_git(repo, ["rev-parse", "--is-shallow-repository"]).strip() == b"true":
+        raise SystemExit(f"Cannot export complete Piper history from a shallow checkout at {repo}")
+
     # %H=sha, %aI=author date strict ISO8601, %an=author name, %B=body (subject+body)
     # Use unit separators to split fields and record separator between commits.
     pretty = "%H%x1f%aI%x1f%an%x1f%B%x1e"
@@ -134,28 +137,31 @@ def write_csv(commits: Iterable[PiperCommit], csv_path: Path) -> None:
     fieldnames = ["piper_rev_id", "git_sha", "author", "committed_at"]
     rows = [sanitize_record(c.__dict__.copy()) for c in commits]
     with csv_path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer = csv.DictWriter(f, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Accumulate Piper commits from a git repository.")
-    parser.add_argument("--repo", type=str, default=".", help="Path to the target git repository to scan")
-    parser.add_argument("--output", type=str, default="piper_commits.csv", help="Output CSV path")
-    args = parser.parse_args()
-
-    repo_path = Path(args.repo).resolve()
+def export_commits(repo: Path, output: Path = DEFAULT_OUTPUT) -> None:
+    repo_path = repo.resolve()
     if not (repo_path / ".git").exists():
-        raise SystemExit(f"Provided --repo path does not appear to be a git repository: {repo_path}")
+        raise SystemExit(f"No Git checkout found at {repo_path}")
 
     logging.info("Scanning repository for Piper commits: %s", repo_path)
     commits = scan_piper_commits(repo_path)
-    logging.info("Found %d Piper commits", len(commits))
+    if not commits:
+        raise SystemExit(f"No Piper commits found in {repo_path}. Leaving {output} untouched.")
 
-    out_path = Path(args.output)
-    write_csv(commits, out_path)
-    logging.info("Wrote %d records to '%s'", len(commits), out_path)
+    write_csv(commits, output)
+    logging.info("Wrote %d records to '%s'", len(commits), output)
+
+
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description="Accumulate Piper commits from a git repository.")
+    parser.add_argument("--repo", type=Path, required=True, help="Path to the google/xls checkout")
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Output CSV path")
+    args = parser.parse_args(argv)
+    export_commits(args.repo, args.output)
 
 
 if __name__ == "__main__":
