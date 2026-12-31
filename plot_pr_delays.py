@@ -147,8 +147,8 @@ def plot_monthly_latency(df, as_of):
     months = pd.period_range(first, last, freq="M")
     open_position = len(months) + 0.6
 
-    fig = plt.figure(figsize=(max(15, 1.8 + 0.5 * len(months)), 7.8), dpi=140)
-    ax = fig.add_axes([0.067, 0.215, 0.913, 0.54])
+    fig = plt.figure(figsize=(max(15, 1.8 + 0.5 * len(months)), 8.4), dpi=140)
+    ax = fig.add_axes([0.067, 0.205, 0.913, 0.505])
     configure_axes(ax, months, open_position, df["latency"].max())
     ticks = ax.get_xticklabels()
     for position, month in enumerate(months):
@@ -158,11 +158,16 @@ def plot_monthly_latency(df, as_of):
         draw_distribution(ax, position, hours, CLOSED_EDGE, CLOSED_FILL)
     draw_distribution(ax, open_position, open_hours, OPEN_EDGE, OPEN_FILL)
 
-    fig.text(0.023, 0.92, "PR latency by month", fontsize=24, color=INK, weight="bold")
-    date_range = f"{months[0]:%B %Y} – {months[-1]:%B %Y}"
-    fig.text(0.023, 0.86, f"{FILTER_REPO}    •    {len(df)} non-draft PRs with review times    •    {date_range}",
-             fontsize=13, color=MUTED)
-    fig.text(0.979, 0.86, f"As of {as_of:%d %b %Y, %H:%M} UTC", ha="right", color=MUTED, fontsize=12)
+    fig.text(0.023, 0.925, "PR latency by month of closure", fontsize=24, color=INK, weight="bold")
+    fig.text(0.023, 0.864,
+             "Time from the adjusted first review request to first closure, with or without a merge. "
+             "All review rounds and author revisions count.",
+             fontsize=14, color=INK)
+    fig.text(0.023, 0.813,
+             f"{FILTER_REPO}    •    {len(closed)} closed PRs by UTC month    •    "
+             f"{len(open_hours)} open PRs measured through the report time    •    Drafts excluded",
+             fontsize=12, color=MUTED)
+    fig.text(0.979, 0.813, f"As of {as_of:%d %b %Y, %H:%M} UTC", ha="right", color=MUTED, fontsize=12)
     fig.legend(
         handles=[
             Patch(facecolor=CLOSED_FILL, edgecolor=CLOSED_EDGE, label="Middle 50%"),
@@ -172,19 +177,20 @@ def plot_monthly_latency(df, as_of):
             Line2D([], [], marker="D", color=CLOSED_EDGE, linestyle="none", markersize=5, label="One PR"),
             Patch(facecolor=OPEN_FILL, edgecolor=OPEN_EDGE, label="Still open"),
         ],
-        loc="center right", bbox_to_anchor=(0.986, 0.932), frameon=False, ncol=5,
+        loc="center right", bbox_to_anchor=(0.986, 0.937), frameon=False, ncol=5,
         fontsize=11, labelcolor=INK, handlelength=1.3, handletextpad=0.55, columnspacing=1.45,
     )
     fig.add_artist(Line2D([0.023, 0.98], [0.094, 0.094], linewidth=0.9, color=GRID,
                           transform=fig.transFigure))
-    fig.text(0.023, 0.053,
-             f"{len(closed)} closed PRs grouped by month of closure. "
-             f"The last column shows elapsed time for {len(open_hours)} open PRs.",
-             fontsize=11.3, color=INK)
+    fig.text(0.023, 0.055,
+             "Starts before 9 am or after noon Pacific move to 9 am the next weekday. "
+             "Once the clock starts, nights and weekends count.",
+             fontsize=12, color=INK)
     fig.text(0.023, 0.018,
-             "Latency starts at the adjusted review request time. "
-             "The vertical scale compresses long waits and includes zero.",
-             fontsize=10.8, color=MUTED)
+             "If the request is missing, we try “ready for review”, then the first review, then PR creation.",
+             fontsize=12, color=MUTED)
+    fig.text(0.979, 0.018, "The vertical scale compresses long waits.",
+             ha="right", fontsize=12, color=MUTED)
     fig.savefig("pr_delays.png")
     plt.close(fig)
 

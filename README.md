@@ -1,6 +1,6 @@
 ## PR Lifecycle Analysis
 
-We accumulate data about PR lifecycle times for PRs in the google/xls repository. The data includes key timestamps such as when a PR is created, when a review is requested (with CI passing), when the "reviewing internally" label is applied, and when the PR is finally closed (either merged or manually closed).
+We track when PRs in `google/xls` are opened, sent for review, labeled "reviewing internally", and first closed, with or without a merge.
 
 Three Python scripts are used in this project:
 
@@ -17,9 +17,11 @@ To generate the report:
    python update_all.py
    ```
 
-The latency plot groups non-draft PRs from `xlsynth/xlsynth` by the UTC month they closed. It measures time from the adjusted review request to closure. The orange column shows how long open PRs have been waiting as of the report timestamp.
+**PR latency** measures elapsed time from the adjusted first review request until the PR first closes, with or without a merge. Each non-draft PR from `xlsynth/xlsynth` contributes one duration across all review rounds and author revisions. Closed PRs are grouped by UTC month of closure. The orange column measures open PRs from the same start through the report timestamp.
 
-![Monthly PR latency with open PR ages shown separately](pr_delays.png)
+![Elapsed time across all review rounds by month of first closure, with open PR ages in orange](pr_delays.png)
+
+If there is no recorded review request, we use the first available timestamp for when the PR was marked ready for review, first reviewed, or opened, in that order. Starts before 9 a.m. or after noon Pacific move to 9 a.m. the next weekday. Once the clock starts, nights and weekends count. A PR that closes before its adjusted start counts as zero hours.
 
 And here is the monthly count of those PRs:
 
