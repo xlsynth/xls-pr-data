@@ -40,15 +40,15 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python accumulate_pr_data.py
 
-      - name: Render reports if the CSV changed
+      - name: Render reports if either CSV changed
         id: render
         run: |
-          changed_file=$(git diff --name-only HEAD -- pr_data.csv)
-          if [[ -z "$changed_file" ]]; then
-            echo "CSV unchanged, skipping publication."
+          changed_files=$(git diff --name-only HEAD -- pr_data.csv pr_turns.csv)
+          if [[ -z "$changed_files" ]]; then
+            echo "Both CSVs unchanged, skipping publication."
             exit 0
           fi
-          python plot_pr_delays.py
+          python plot_pr_delays.py --html pr_delays.html
           python plot_pr_counts.py
           python generate_pr_links_table.py
           echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -61,7 +61,9 @@ jobs:
           name: pr-report-${{ github.run_attempt }}
           path: |
             pr_data.csv
+            pr_turns.csv
             pr_delays.png
+            pr_delays.html
             pr_counts.png
             README.md
           if-no-files-found: error
@@ -115,7 +117,7 @@ jobs:
           archives=("$RUNNER_TEMP/pr-report/"*)
           [[ ${#archives[@]} -eq 1 && -f "${archives[0]}" ]]
           # Stream only the expected files into the checkout. Archive paths never select a destination.
-          reports=(pr_data.csv pr_delays.png pr_counts.png README.md)
+          reports=(pr_data.csv pr_turns.csv pr_delays.png pr_counts.png README.md)
           for file in "${reports[@]}"; do
             unzip -p "${archives[0]}" "$file" > "$file"
           done

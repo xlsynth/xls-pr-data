@@ -1,29 +1,24 @@
 ## PR Lifecycle Analysis
 
-We track when PRs in `google/xls` are opened, sent for review, labeled "reviewing internally", and first closed, with or without a merge.
+We track pull requests from `xlsynth/xlsynth` to `google/xls`.
 
-Three Python scripts are used in this project:
+### Estimated time waiting on Google
 
-- accumulate_pr_data.py: Fetches PRs from github.com/google/xls, processes timeline events, and writes the relevant data to pr_data.csv.
-- plot_pr_delays.py: Reads pr_data.csv, filters for PRs from xlsynth/xlsynth, calculates delays between lifecycle events, and produces a matplotlib boxplot which is saved as pr_delays.png.
-- plot_pr_counts.py: Reads pr_data.csv, filters for PRs from xlsynth/xlsynth, counts the number of PRs opened each month, and produces a bar chart saved as pr_counts.png.
+Each box shows how much time PRs spent on **Google’s turn** across all rounds of review and landing. Each non-draft PR contributes one total, grouped by the UTC month it first closed, with or without a merge. The hollow diamond marks the **full-cycle median** for those same PRs, including time on both sides. The orange column shows open PRs through the report timestamp.
 
-To generate the report:
+![Monthly time waiting on Google, with full-cycle medians and open PRs shown separately](pr_delays.png)
 
-1. Set your GITHUB_TOKEN environment variable.
-2. Run:
+The clock starts at the first review request. If none was recorded, we use when the PR was marked ready, first reviewed, or opened, in that order. We omit historical rows with no recorded start. Starts before 9 a.m. or after noon Pacific move to 9 a.m. the next weekday. We apply that adjustment once per PR. Nights and weekends count, and closing before the adjusted start gives zero hours.
 
-   ```shell
-   python update_all.py
-   ```
+We infer [whose turn it is](#links-to-xlsynth-prs-by-month) from GitHub activity. Time with unknown ownership counts only toward the full cycle. The vertical scale compresses long waits while preserving zero. We compute quartiles in hours before scaling.
 
-**PR latency** measures elapsed time from the adjusted first review request until the PR first closes, with or without a merge. Each non-draft PR from `xlsynth/xlsynth` contributes one duration across all review rounds and author revisions. Closed PRs are grouped by UTC month of closure. The orange column measures open PRs from the same start through the report timestamp.
+### Exploring the report
 
-![Elapsed time across all review rounds by month of first closure, with open PR ages in orange](pr_delays.png)
+Download the report artifact from a recent [updater run](https://github.com/xlsynth/xls-pr-data/actions/workflows/update_pr_data.yml) that published data and open `pr_delays.html` to filter by year and inspect individual PR handoffs. To generate the same offline view from the checked-in CSVs, run `python plot_pr_delays.py --html pr_delays.html`. Pass the CSV snapshot's ISO 8601 timestamp to `--as-of` to reproduce that report's open waits. This option uses the open and closed states in the CSV.
 
-If there is no recorded review request, we use the first available timestamp for when the PR was marked ready for review, first reviewed, or opened, in that order. Starts before 9 a.m. or after noon Pacific move to 9 a.m. the next weekday. Once the clock starts, nights and weekends count. A PR that closes before its adjusted start counts as zero hours.
+To refresh the data, set `GITHUB_TOKEN` and run `python update_all.py`. The collector caches lifecycle timestamps in `pr_data.csv` and turn changes in `pr_turns.csv`. Each history begins at the recorded review start. The plot clips the intervals to the adjusted start and first closure or report time. Unchanged PRs reuse their histories.
 
-And here is the monthly count of those PRs:
+### PRs opened by month
 
 ![PR Counts](pr_counts.png)
 
@@ -31,15 +26,12 @@ And here is the monthly count of those PRs:
 
 Below is a list of all pull-requests that originated from `xlsynth/xlsynth`, grouped by the month in which they were opened. The list is regenerated automatically by `generate_pr_links_table.py`.
 
-Turn semantics for open non-draft PRs (`🚧`): `👉` means "Google's turn" (i.e. to review or land), and `👋` means "our turn".
+The chart and the open PR markers below use the same rules to estimate who acts next.
 
-Determination precedence is:
-1. If unresolved Googler feedback exists, it is not Google's turn.
-2. Feedback is considered addressed if a thread is explicitly resolved or the PR author leaves a reviewer-visible follow-up after the feedback (e.g. reply/comment, review request, ready-for-review).
-3. Commits and force-pushes alone do not count as reviewer-visible follow-up.
-4. If the latest relevant event requests an individual review, the named reviewer's side owns the turn. A Google reviewer asking another Google reviewer keeps the turn with Google. An approval clears earlier feedback and leaves Google to land the PR.
-5. For other events, including requests without a named reviewer, the turn goes to the side opposite the latest relevant actor.
-6. We count the PR author and members of `xlsynth` on the XLSynth side. We treat everyone else as Google-side. This heuristic can misclassify people who work on both sides.
+- The author and members of the `xlsynth` organization count as the XLSynth side. We treat other accounts as Google-side. This can misclassify people who work on both sides or whose membership is private.
+- Outstanding Google feedback leaves the turn with the author until a resolution, a visible author response, or approval. An author reply, a fresh review request, or marking the PR ready counts as a response. A push alone does not.
+- A request for an individual review assigns the turn to that reviewer's side. A Google reviewer requesting another Google reviewer keeps the turn with Google. After approval, the turn stays with Google to land the PR.
+- For other relevant actions, including requests without a named reviewer, we assign the turn to the opposite side from the latest actor.
 
 <!-- PR_LINKS_TABLE_START -->
 🧪 = draft (open)

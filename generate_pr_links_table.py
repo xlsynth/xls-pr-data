@@ -28,9 +28,10 @@ from datetime import datetime
 from pathlib import Path
 from collections import defaultdict
 
+from pr_turns import FILTER_REPO
+
 CSV_FILE = Path("pr_data.csv")
 README_FILE = Path("README.md")
-FILTER_REPO = "xlsynth/xlsynth"
 MARKER_START = "<!-- PR_LINKS_TABLE_START -->"
 MARKER_END = "<!-- PR_LINKS_TABLE_END -->"
 OPEN_EMOJI = "🚧"

@@ -1,3 +1,4 @@
 __pycache__
 *.sw[opqrs]
 .venv/
+pr_delays.html
