@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 
-import pandas as pd
+from datetime import time
+
 import matplotlib.pyplot as plt
-import os
-import json
-from datetime import time, datetime
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from matplotlib.ticker import NullLocator
+import pandas as pd
 import pytz
+
+from plot_pr_counts import FILTER_REPO, load_metadata_timestamp
 
 # Global constants for allowed thresholds
 BUSINESS_START = time(9, 0)          # Business start when review can begin
 BUSINESS_END = time(17, 0)           # Business end
 ALLOWED_MAX = time(12, 0)            # Latest allowed effective review time (inclusive)
+
+INK = "#122D42"
+MUTED = "#485F71"
+GRID = "#DCE5EA"
+CLOSED_EDGE, CLOSED_FILL = "#297A82", "#A0DCD8"
+OPEN_EDGE, OPEN_FILL = "#B75026", "#FFBF91"
+
 
 def is_business_hours(timestamp):
     """Check if a timestamp falls within business hours (9 AM - 5 PM PT, Monday-Friday)."""
@@ -65,33 +76,126 @@ def calculate_latency(review_time, close_time):
     return max(0, latency)  # Ensure non-negative latency
 
 
-def assign_group(closed_date, now):
-    """Bucket closed dates into This Month / Previous Month / All Before."""
-    if closed_date.year == now.year and closed_date.month == now.month:
-        return "This Month"
-    previous = now - pd.DateOffset(months=1)
-    if closed_date.year == previous.year and closed_date.month == previous.month:
-        return "Previous Month"
-    return "All Before"
+def draw_distribution(ax, position, hours, edge, fill):
+    """Leave empty months blank and show a single observation as a diamond."""
+    if len(hours) == 1:
+        ax.plot(position, hours[0], marker="D", color=edge, markersize=5.5)
+    elif hours:
+        ax.boxplot(
+            [hours], positions=[position], widths=0.58, manage_ticks=False,
+            patch_artist=True,
+            boxprops=dict(facecolor=fill, edgecolor=edge, linewidth=1.35),
+            medianprops=dict(color=INK, linewidth=2.7, solid_capstyle="butt"),
+            whiskerprops=dict(color=edge, linewidth=1.2),
+            capprops=dict(color=edge, linewidth=1.2),
+            flierprops=dict(marker="o", markerfacecolor="white", markeredgecolor=edge,
+                            markeredgewidth=1.25, markersize=5),
+        )
+    ax.text(position, -0.117, str(len(hours)), transform=ax.get_xaxis_transform(),
+            ha="center", va="top", fontsize=10.6, color=edge)
+
+
+def configure_axes(ax, months, open_position, longest_wait):
+    """Label each UTC month, with a gap before the open PRs."""
+    ax.set_xlim(-0.6, open_position + 0.66)
+    ax.axvspan(open_position - 0.7, open_position + 0.66, color="#FFF5EB", zorder=-2)
+    # Quartiles are computed in hours. An asinh axis keeps zero visible alongside long waits.
+    ax.set_yscale("asinh", linear_width=6)
+    ax.set_yticks(
+        [0, 6, 24, 72, 168, 720, 2160, 8760],
+        ["0 h", "6 h", "1 day", "3 days", "7 days", "30 days", "90 days", "1 year"],
+        fontsize=11, color=MUTED,
+    )
+    ax.set_ylim(-0.9, max(9800, longest_wait * 1.15))
+    ax.yaxis.set_minor_locator(NullLocator())
+    ax.tick_params(axis="y", length=0, pad=8)
+    ax.tick_params(axis="x", length=0, pad=14)
+    ax.grid(axis="y", color=GRID, linewidth=0.85)
+    ax.set_axisbelow(True)
+    ax.spines[:].set_visible(False)
+    ax.set_xticks(
+        [*range(len(months)), open_position],
+        [*months.strftime("%b"), "Open"], fontsize=10.9, color=INK,
+    )
+    ax.get_xticklabels()[-1].set(color=OPEN_EDGE, weight="bold")
+
+    # Center each year heading over its visible months, including partial years.
+    transform = ax.get_xaxis_transform()
+    for year, year_months in months.groupby(months.year).items():
+        start = months.get_loc(year_months[0])
+        end = months.get_loc(year_months[-1])
+        if start:
+            ax.plot([start - 0.5] * 2, [-0.165, 1.066], color="#BBCDD5", linewidth=1,
+                    transform=transform, clip_on=False)
+        ax.text((start + end) / 2, 1.045, str(year), transform=transform,
+                ha="center", va="bottom", color=INK, fontsize=13.5, weight="bold")
+    ax.text(open_position, 1.045, "Age", transform=transform, ha="center", va="bottom",
+            color=OPEN_EDGE, fontsize=12, weight="bold")
+    for label, y in [("Month", -0.046), ("PRs", -0.117)]:
+        ax.text(-0.01, y, label, transform=ax.transAxes, ha="right", va="top",
+                color=MUTED, weight="bold", fontsize=10.8)
+
+
+def plot_monthly_latency(df, as_of):
+    """Group completed waits by UTC close month and show open ages separately."""
+    closed = df[df["closed_at"].notna()]
+    open_hours = df.loc[df["closed_at"].isna(), "latency"].tolist()
+    by_month = closed.groupby(closed["closed_at"].dt.strftime("%Y-%m"))["latency"].agg(list)
+    report_month = as_of.strftime("%Y-%m")
+    first = min(by_month.index, default=report_month)
+    last = max([report_month, *by_month.index])
+    months = pd.period_range(first, last, freq="M")
+    open_position = len(months) + 0.6
+
+    fig = plt.figure(figsize=(max(15, 1.8 + 0.5 * len(months)), 7.8), dpi=140)
+    ax = fig.add_axes([0.067, 0.215, 0.913, 0.54])
+    configure_axes(ax, months, open_position, df["latency"].max())
+    ticks = ax.get_xticklabels()
+    for position, month in enumerate(months):
+        hours = by_month.get(str(month), [])
+        if not hours:
+            ticks[position].set_color("#7E929E")
+        draw_distribution(ax, position, hours, CLOSED_EDGE, CLOSED_FILL)
+    draw_distribution(ax, open_position, open_hours, OPEN_EDGE, OPEN_FILL)
+
+    fig.text(0.023, 0.92, "PR latency by month", fontsize=24, color=INK, weight="bold")
+    date_range = f"{months[0]:%B %Y} – {months[-1]:%B %Y}"
+    fig.text(0.023, 0.86, f"{FILTER_REPO}    •    {len(df)} non-draft PRs with review times    •    {date_range}",
+             fontsize=13, color=MUTED)
+    fig.text(0.979, 0.86, f"As of {as_of:%d %b %Y, %H:%M} UTC", ha="right", color=MUTED, fontsize=12)
+    fig.legend(
+        handles=[
+            Patch(facecolor=CLOSED_FILL, edgecolor=CLOSED_EDGE, label="Middle 50%"),
+            Line2D([], [], color=INK, linewidth=2.7, label="Median"),
+            Line2D([], [], marker="o", markerfacecolor="white", color=CLOSED_EDGE,
+                   linestyle="none", markersize=5, label="Outlier"),
+            Line2D([], [], marker="D", color=CLOSED_EDGE, linestyle="none", markersize=5, label="One PR"),
+            Patch(facecolor=OPEN_FILL, edgecolor=OPEN_EDGE, label="Still open"),
+        ],
+        loc="center right", bbox_to_anchor=(0.986, 0.932), frameon=False, ncol=5,
+        fontsize=11, labelcolor=INK, handlelength=1.3, handletextpad=0.55, columnspacing=1.45,
+    )
+    fig.add_artist(Line2D([0.023, 0.98], [0.094, 0.094], linewidth=0.9, color=GRID,
+                          transform=fig.transFigure))
+    fig.text(0.023, 0.053,
+             f"{len(closed)} closed PRs grouped by month of closure. "
+             f"The last column shows elapsed time for {len(open_hours)} open PRs.",
+             fontsize=11.3, color=INK)
+    fig.text(0.023, 0.018,
+             "Latency starts at the adjusted review request time. "
+             "The vertical scale compresses long waits and includes zero.",
+             fontsize=10.8, color=MUTED)
+    fig.savefig("pr_delays.png")
+    plt.close(fig)
 
 
 def main():
     # Read CSV data
     df = pd.read_csv('pr_data.csv')
-    metadata_file = "pr_data_meta.json"
-    if os.path.exists(metadata_file):
-        try:
-            with open(metadata_file, "r") as f:
-                metadata = json.load(f)
-            data_collected = pd.to_datetime(metadata.get("last_scrape"))
-        except Exception:
-            data_collected = pd.Timestamp.now(tz='UTC')
-    else:
-        data_collected = pd.Timestamp.now(tz='UTC')
-    data_time_str = data_collected.strftime('%Y-%m-%d %H:%M:%S')
+    as_of = pd.to_datetime(load_metadata_timestamp(), utc=True)
 
     # Filter for PRs from xlsynth/xlsynth
-    df = df[df['head_repo'] == 'xlsynth/xlsynth']
+    df = df[df['head_repo'] == FILTER_REPO]
 
     # Exclude draft PRs from latency reporting/plotting.
     if 'is_draft' not in df.columns:
@@ -108,14 +212,16 @@ def main():
             raise ValueError(f"Unexpected is_draft value: {value!r}")
 
         df['is_draft'] = df['is_draft'].apply(_parse_is_draft)
-    df = df[~df['is_draft']]
+    df = df.loc[~df['is_draft']].copy()
 
     # Parse dates
-    for col in ['created_at', 'review_requested_at', 'reviewing_internally_at', 'closed_at']:
-        df[col] = pd.to_datetime(df[col], errors='coerce')
+    for col in ['review_requested_at', 'closed_at']:
+        df[col] = pd.to_datetime(df[col], format='ISO8601', errors='coerce', utc=True)
 
-    # Get current UTC time
-    current_utc = pd.Timestamp.now(tz='UTC')
+    # Keep missing close dates intact so open PRs stay out of the monthly boxes.
+    end_times = df['closed_at'].fillna(as_of)
+    df['latency'] = [calculate_latency(start, end)
+                     for start, end in zip(df['review_requested_at'], end_times)]
 
     # Identify open PRs (those with missing 'closed_at')
     open_prs = df[df['closed_at'].isna()]
@@ -125,12 +231,12 @@ def main():
         print("\nOpen PRs and their current latency:")
         print("-" * 80)
         for idx, row in open_prs.iterrows():
-            latency = calculate_latency(row['review_requested_at'], current_utc)
-            latency_str = f"{latency:.2f} hours" if latency is not None else "N/A"
+            latency = row['latency']
+            latency_str = f"{latency:.2f} hours" if pd.notna(latency) else "N/A"
 
             # Calculate raw latency for comparison
             if not pd.isna(row['review_requested_at']):
-                raw_latency = (current_utc - row['review_requested_at']).total_seconds() / 3600
+                raw_latency = (as_of - row['review_requested_at']).total_seconds() / 3600
                 adjusted_time = adjust_review_time(row['review_requested_at'])
                 time_diff = (adjusted_time - row['review_requested_at']).total_seconds() / 3600
 
@@ -152,19 +258,13 @@ def main():
     else:
         print("No open PRs found.")
 
-    # Fill missing 'closed_at' with current UTC for open PRs
-    df['closed_at'] = df['closed_at'].fillna(current_utc)
-
-    # Compute latency using the new calculation function
-    df['latency'] = df.apply(lambda row: calculate_latency(row['review_requested_at'], row['closed_at']), axis=1)
-
     # Filter out None latencies
     df = df[df['latency'].notna()]
 
     # Print closed PRs with significant business hours adjustments
     print("\nClosed PRs with significant business hours adjustments:")
     print("-" * 80)
-    for idx, row in df.iterrows():
+    for idx, row in df[df['closed_at'].notna()].iterrows():
         if not pd.isna(row['review_requested_at']):
             adjusted_time = adjust_review_time(row['review_requested_at'])
             time_diff = (adjusted_time - row['review_requested_at']).total_seconds() / 3600
@@ -182,42 +282,7 @@ def main():
                 print(f"  Time adjustment: {time_diff:.2f} hours")
                 print("-" * 80)
 
-    now = pd.Timestamp.now(tz='UTC')
-    df['group'] = df['closed_at'].apply(lambda d: assign_group(d, now))
-
-    groups = ["This Month", "Previous Month", "All Before"]
-    data_to_plot = [df[df['group'] == g]['latency'].dropna() for g in groups]
-    this_month_label_plot = f"This Month\n{now.strftime('%Y-%m')}"
-    previous_month_label_plot = f"Previous Month\n{(now - pd.DateOffset(months=1)).strftime('%Y-%m')}"
-    all_before_label_plot = "All Before"
-    plot_labels = [this_month_label_plot, previous_month_label_plot, all_before_label_plot]
-
-    # Create figure for the plot
-    plt.figure(figsize=(10, 6))
-
-    bp = plt.boxplot(data_to_plot, patch_artist=True)
-    plt.xticks(range(1, len(plot_labels) + 1), plot_labels)
-
-    # Compute summary statistics for this month's data.
-    this_month_data = df[df['group'] == "This Month"]['latency']
-    if not this_month_data.empty:
-        count = this_month_data.count()
-        mean_val = this_month_data.mean()
-        median_val = this_month_data.median()
-        title = (
-            f"Latency Distribution (n={count}, open={open_pr_count}, "
-            f"avg={mean_val:.2f} hrs, med={median_val:.2f} hrs)\n"
-            f"Data as of: {data_time_str} UTC"
-        )
-    else:
-        title = f"Latency Distribution (No data, open={open_pr_count})\nData as of: {data_time_str} UTC"
-
-    colors = ['lightgreen', 'skyblue', 'salmon']
-    for patch, color in zip(bp['boxes'], colors):
-        patch.set_facecolor(color)
-    plt.ylabel("Latency (Hours)")
-    plt.title(title)
-    plt.savefig("pr_delays.png")
+    plot_monthly_latency(df, as_of)
     print("Plot saved as pr_delays.png")
 
 if __name__ == '__main__':

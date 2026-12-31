@@ -17,9 +17,9 @@ To generate the report:
    python update_all.py
    ```
 
-The following diagram shows the typical PR delays for PRs originating from the xlsynth/xlsynth repository:
+The latency plot groups non-draft PRs from `xlsynth/xlsynth` by the UTC month they closed. It measures time from the adjusted review request to closure. The orange column shows how long open PRs have been waiting as of the report timestamp.
 
-![PR Delays](pr_delays.png)
+![Monthly PR latency with open PR ages shown separately](pr_delays.png)
 
 And here is the monthly count of those PRs:
 
