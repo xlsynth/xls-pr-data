@@ -23,16 +23,17 @@ from __future__ import annotations
 import os
 import json
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pandas as pd
 import matplotlib.pyplot as plt
+
+from pr_turns import FILTER_REPO
 
 
 CSV_FILE = Path("pr_data.csv")
 META_FILE = Path("pr_data_meta.json")
 PLOT_FILE = Path("pr_counts.png")
-FILTER_REPO = "xlsynth/xlsynth"
 
 
 def load_metadata_timestamp() -> datetime:
@@ -45,7 +46,7 @@ def load_metadata_timestamp() -> datetime:
         except Exception:
             pass
     # Fallback – use current UTC time.
-    return datetime.utcnow()
+    return datetime.now(timezone.utc)
 
 
 def prepare_dataframe() -> pd.DataFrame:
@@ -69,9 +70,8 @@ def prepare_dataframe() -> pd.DataFrame:
 
 def count_prs_by_month(df: pd.DataFrame) -> pd.Series:
     """Return a Series indexed by YYYY-MM (string) with PR counts."""
-    # Use
     counts = (
-        df["created_at"].dt.to_period("M")
+        df["created_at"].dt.tz_localize(None).dt.to_period("M")
         .value_counts()
         .sort_index()
     )

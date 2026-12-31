@@ -1,27 +1,24 @@
 ## PR Lifecycle Analysis
 
-We accumulate data about PR lifecycle times for PRs in the google/xls repository. The data includes key timestamps such as when a PR is created, when a review is requested (with CI passing), when the "reviewing internally" label is applied, and when the PR is finally closed (either merged or manually closed).
+We track pull requests from `xlsynth/xlsynth` to `google/xls`.
 
-Three Python scripts are used in this project:
+### Estimated time waiting on Google
 
-- accumulate_pr_data.py: Fetches PRs from github.com/google/xls, processes timeline events, and writes the relevant data to pr_data.csv.
-- plot_pr_delays.py: Reads pr_data.csv, filters for PRs from xlsynth/xlsynth, calculates delays between lifecycle events, and produces a matplotlib boxplot which is saved as pr_delays.png.
-- plot_pr_counts.py: Reads pr_data.csv, filters for PRs from xlsynth/xlsynth, counts the number of PRs opened each month, and produces a bar chart saved as pr_counts.png.
+Each box shows how much time PRs spent on **Google’s turn** across all rounds of review and landing. Each non-draft PR contributes one total, grouped by the UTC month it first closed, with or without a merge. The hollow diamond marks the **full-cycle median** for those same PRs, including time on both sides. The orange column shows open PRs through the report timestamp.
 
-To generate the report:
+![Monthly time waiting on Google, with full-cycle medians and open PRs shown separately](pr_delays.png)
 
-1. Set your GITHUB_TOKEN environment variable.
-2. Run:
+The clock starts at the first review request. If none was recorded, we use when the PR was marked ready, first reviewed, or opened, in that order. We omit historical rows with no recorded start. Starts before 9 a.m. or after noon Pacific move to 9 a.m. the next weekday. We apply that adjustment once per PR. Nights and weekends count, and closing before the adjusted start gives zero hours.
 
-   ```shell
-   python update_all.py
-   ```
+We infer [whose turn it is](#links-to-xlsynth-prs-by-month) from GitHub activity. Time with unknown ownership counts only toward the full cycle. The vertical scale compresses long waits while preserving zero. We compute quartiles in hours before scaling.
 
-The following diagram shows the typical PR delays for PRs originating from the xlsynth/xlsynth repository:
+### Exploring the report
 
-![PR Delays](pr_delays.png)
+Download the report artifact from a recent [updater run](https://github.com/xlsynth/xls-pr-data/actions/workflows/update_pr_data.yml) that published data and open `pr_delays.html` to filter by year and inspect individual PR handoffs. To generate the same offline view from the checked-in CSVs, run `python plot_pr_delays.py --html pr_delays.html`. Pass the CSV snapshot's ISO 8601 timestamp to `--as-of` to reproduce that report's open waits. This option uses the open and closed states in the CSV.
 
-And here is the monthly count of those PRs:
+To refresh the data, set `GITHUB_TOKEN` and run `python update_all.py`. The collector caches lifecycle timestamps in `pr_data.csv` and turn changes in `pr_turns.csv`. Each history begins at the recorded review start. The plot clips the intervals to the adjusted start and first closure or report time. Unchanged PRs reuse their histories.
+
+### PRs opened by month
 
 ![PR Counts](pr_counts.png)
 
@@ -29,14 +26,12 @@ And here is the monthly count of those PRs:
 
 Below is a list of all pull-requests that originated from `xlsynth/xlsynth`, grouped by the month in which they were opened. The list is regenerated automatically by `generate_pr_links_table.py`.
 
-Turn semantics for open non-draft PRs (`🚧`): `👉` means "Google's turn" (i.e. to review or land), and `👋` means "our turn".
+The chart and the open PR markers below use the same rules to estimate who acts next.
 
-Determination precedence is:
-1. If unresolved Googler feedback exists, it is not Google's turn.
-2. Feedback is considered addressed if a thread is explicitly resolved or the PR author leaves a reviewer-visible follow-up after the feedback (e.g. reply/comment, review request, ready-for-review).
-3. Commits and force-pushes alone do not count as reviewer-visible follow-up.
-4. Otherwise, latest relevant actor wins (Googler actor => not Google's turn; non-Googler actor => Google's turn).
-5. Actor side is determined by xlsynth-org membership: users in `xlsynth` are considered non-Googler side; users not in `xlsynth` are considered Googler side. This heuristic does not preclude Googlers from also being in `xlsynth`; those overlap cases need an explicit override list.
+- The author and members of the `xlsynth` organization count as the XLSynth side. We treat other accounts as Google-side. This can misclassify people who work on both sides or whose membership is private.
+- Outstanding Google feedback leaves the turn with the author until a resolution, a visible author response, or approval. An author reply, a fresh review request, or marking the PR ready counts as a response. A push alone does not.
+- A request for an individual review assigns the turn to that reviewer's side. A Google reviewer requesting another Google reviewer keeps the turn with Google. After approval, the turn stays with Google to land the PR.
+- For other relevant actions, including requests without a named reviewer, we assign the turn to the opposite side from the latest actor.
 
 <!-- PR_LINKS_TABLE_START -->
 🧪 = draft (open)
@@ -75,5 +70,5 @@ Determination precedence is:
 | 2026-09 | [#4929](https://github.com/google/xls/pull/4929) · [#4930](https://github.com/google/xls/pull/4930) · [#4949](https://github.com/google/xls/pull/4949) · [#4954 🚧 👉](https://github.com/google/xls/pull/4954) · [#4972](https://github.com/google/xls/pull/4972) · [#4986](https://github.com/google/xls/pull/4986) · [#4987](https://github.com/google/xls/pull/4987) · [#5055](https://github.com/google/xls/pull/5055) · [#5056](https://github.com/google/xls/pull/5056) |
 | 2026-10 | [#5166](https://github.com/google/xls/pull/5166) · [#5232](https://github.com/google/xls/pull/5232) |
 | 2026-11 | [#5233](https://github.com/google/xls/pull/5233) · [#5242](https://github.com/google/xls/pull/5242) · [#5243](https://github.com/google/xls/pull/5243) · [#5260](https://github.com/google/xls/pull/5260) · [#5262](https://github.com/google/xls/pull/5262) · [#5278](https://github.com/google/xls/pull/5278) · [#5280](https://github.com/google/xls/pull/5280) · [#5281 🚧 👉](https://github.com/google/xls/pull/5281) · [#5295](https://github.com/google/xls/pull/5295) · [#5296](https://github.com/google/xls/pull/5296) · [#5300](https://github.com/google/xls/pull/5300) · [#5301 🧪](https://github.com/google/xls/pull/5301) · [#5302](https://github.com/google/xls/pull/5302) · [#5304](https://github.com/google/xls/pull/5304) · [#5305 🧪](https://github.com/google/xls/pull/5305) · [#5309](https://github.com/google/xls/pull/5309) · [#5310](https://github.com/google/xls/pull/5310) · [#5311 🚧 👉](https://github.com/google/xls/pull/5311) · [#5312 🚧 👉](https://github.com/google/xls/pull/5312) · [#5314](https://github.com/google/xls/pull/5314) · [#5320 🚧 👉](https://github.com/google/xls/pull/5320) · [#5332](https://github.com/google/xls/pull/5332) · [#5344](https://github.com/google/xls/pull/5344) · [#5350](https://github.com/google/xls/pull/5350) · [#5390](https://github.com/google/xls/pull/5390) · [#5410 🚧 👋](https://github.com/google/xls/pull/5410) · [#5414](https://github.com/google/xls/pull/5414) · [#5451 🚧 👉](https://github.com/google/xls/pull/5451) · [#5458](https://github.com/google/xls/pull/5458) · [#5468](https://github.com/google/xls/pull/5468) · [#5470 🚧 👉](https://github.com/google/xls/pull/5470) · [#5497](https://github.com/google/xls/pull/5497) · [#5518](https://github.com/google/xls/pull/5518) · [#5523](https://github.com/google/xls/pull/5523) · [#5526](https://github.com/google/xls/pull/5526) · [#5529](https://github.com/google/xls/pull/5529) · [#5531 🚧 👉](https://github.com/google/xls/pull/5531) · [#5569 🚧 👉](https://github.com/google/xls/pull/5569) |
-| 2026-12 | [#5645 🚧 👉](https://github.com/google/xls/pull/5645) · [#5723](https://github.com/google/xls/pull/5723) · [#5779](https://github.com/google/xls/pull/5779) · [#5780](https://github.com/google/xls/pull/5780) · [#5781 🚧 👉](https://github.com/google/xls/pull/5781) · [#5801](https://github.com/google/xls/pull/5801) · [#5815 🚧 👉](https://github.com/google/xls/pull/5815) · [#5816 🚧 👉](https://github.com/google/xls/pull/5816) · [#5821](https://github.com/google/xls/pull/5821) · [#5845 🚧 👉](https://github.com/google/xls/pull/5845) · [#5856 🚧 👉](https://github.com/google/xls/pull/5856) · [#5857 🚧 👉](https://github.com/google/xls/pull/5857) · [#5863 🚧 👋](https://github.com/google/xls/pull/5863) · [#5872 🚧 👉](https://github.com/google/xls/pull/5872) |
+| 2026-12 | [#5645 🚧 👉](https://github.com/google/xls/pull/5645) · [#5723](https://github.com/google/xls/pull/5723) · [#5779](https://github.com/google/xls/pull/5779) · [#5780](https://github.com/google/xls/pull/5780) · [#5781 🚧 👉](https://github.com/google/xls/pull/5781) · [#5801](https://github.com/google/xls/pull/5801) · [#5815 🚧 👉](https://github.com/google/xls/pull/5815) · [#5816 🚧 👉](https://github.com/google/xls/pull/5816) · [#5821](https://github.com/google/xls/pull/5821) · [#5845 🚧 👉](https://github.com/google/xls/pull/5845) · [#5856 🚧 👉](https://github.com/google/xls/pull/5856) · [#5857 🚧 👉](https://github.com/google/xls/pull/5857) · [#5863 🚧 👉](https://github.com/google/xls/pull/5863) · [#5872 🚧 👉](https://github.com/google/xls/pull/5872) |
 <!-- PR_LINKS_TABLE_END -->

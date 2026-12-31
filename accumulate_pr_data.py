@@ -10,9 +10,11 @@ import csv
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Iterable, Optional, Tuple
 from urllib.parse import urljoin, urlsplit
+
+from pr_turns import FILTER_REPO, load_turns, save_turns
 
 def parse_bool_field(raw_value):
     if raw_value is None:
@@ -186,36 +188,27 @@ def fetch_supplemental_turn_events(pr_number, *, reviews_only=False):
     return events
 
 
-def fetch_all_events(pr_number, *, is_draft=False, is_closed=False):
+def fetch_all_events(pr_number, *, is_draft=False, is_closed=False, include_turns=False):
     timeline_events = fetch_timeline_events(pr_number)
-    # Drafts only use timeline lifecycle events. Closed non-drafts can also use
-    # submitted reviews to infer when review began. Only open non-drafts need turn data.
+    # Closed PRs outside the latency report only need reviews to infer the start.
     supplemental_events = [] if is_draft else fetch_supplemental_turn_events(
-        pr_number, reviews_only=is_closed
+        pr_number, reviews_only=is_closed and not include_turns
     )
 
-    existing_keys = {
-        (event.get("event"), event.get("created_at"))
-        for event in timeline_events
-        if event.get("created_at")
-    }
+    # Keep distinct replies and approvals even when they share a timestamp.
+    def event_key(event):
+        return (event.get("event"), event.get("created_at"), extract_actor_login(event), event.get("state"))
+
+    existing_keys = {event_key(event) for event in timeline_events if event.get("created_at")}
     merged = list(timeline_events)
     for event in supplemental_events:
-        key = (event.get("event"), event.get("created_at"))
+        key = event_key(event)
         if key in existing_keys:
             continue
         merged.append(event)
         existing_keys.add(key)
 
-    indexed = list(enumerate(merged))
-    indexed.sort(
-        key=lambda pair: (
-            parse_event_time(pair[1]) is None,
-            parse_event_time(pair[1]) or datetime.max,
-            pair[0],
-        )
-    )
-    return [event for _, event in indexed]
+    return sorted(merged, key=lambda event: parse_event_time(event) or datetime.max)
 
 
 def is_xlsynth_org_member(login: str, membership_cache: Dict[str, Optional[bool]]) -> Optional[bool]:
@@ -317,23 +310,6 @@ def event_is_author_response(event_name: str) -> bool:
     }
 
 
-def event_is_relevant_for_turn(event_name: str) -> bool:
-    return event_name in {
-        "review_submitted",
-        "reviewed",
-        "commented",
-        "pull_request_review_comment",
-        "committed",
-        "review_requested",
-        "review_request_removed",
-        "ready_for_review",
-        "converted_to_draft",
-        "labeled",
-        "unlabeled",
-        "head_ref_force_pushed",
-    }
-
-
 def event_updates_turn_owner(event_name: str) -> bool:
     return event_name in {
         "review_submitted",
@@ -349,86 +325,94 @@ def event_updates_turn_owner(event_name: str) -> bool:
     }
 
 
+def iter_turn_states(
+    events: Iterable[dict],
+    pr_author_login: str,
+    membership_cache: Dict[str, Optional[bool]],
+) -> Iterable[Tuple[str, Optional[bool], Optional[str], Optional[str]]]:
+    """Yield event time, turn and last actor/time for events in chronological order."""
+    unresolved_feedback = 0
+    last_actor = last_at = None
+    # A resolution can reveal the turn assigned by the last action, even
+    # though the resolution itself does not change the last actor.
+    assigned_to_google = None
+
+    for event in events:
+        name = event.get("event", "")
+        if parse_event_time(event) is None:
+            continue
+        if event_is_resolution(name):
+            unresolved_feedback = max(0, unresolved_feedback - 1)
+        elif event_updates_turn_owner(name):
+            actor = extract_actor_login(event)
+            if not actor:
+                continue
+            last_actor, last_at = actor, event["created_at"]
+            reviewer = (event.get("requested_reviewer") or {}).get("login") if name == "review_requested" else None
+            if event_is_approval_review(event):
+                unresolved_feedback = 0
+                assigned_to_google = True
+            elif reviewer:
+                # A request assigns work to the reviewer, including handoffs
+                # within the same side. Keep the requester as the last actor.
+                assigned_to_google = classify_google_side_actor(reviewer, membership_cache, pr_author_login)
+            else:
+                actor_is_google = classify_google_side_actor(actor, membership_cache, pr_author_login)
+                assigned_to_google = not actor_is_google
+                if actor_is_google and event_is_feedback(name):
+                    unresolved_feedback += 1
+
+            # Only a reviewer-visible reply clears prior feedback. Branch
+            # updates alone leave the author responsible for responding.
+            if actor == pr_author_login and event_is_author_response(name):
+                unresolved_feedback = 0
+        else:
+            continue
+
+        is_googles_turn = False if unresolved_feedback else assigned_to_google
+        yield event["created_at"], is_googles_turn, last_actor, last_at
+
+
 def get_turn_state(
     events: Iterable[dict],
     pr_author_login: str,
     membership_cache: Dict[str, Optional[bool]],
 ) -> Tuple[Optional[bool], Optional[str], Optional[str]]:
-    unresolved_googler_feedback = []
-    last_relevant_actor = None
-    last_relevant_at = None
-    last_relevant_was_approval = False
-
-    for event in events:
-        event_name = event.get("event", "")
-        event_time = event.get("created_at")
-        event_dt = parse_event_time(event)
-        actor_login = extract_actor_login(event)
-        event_is_approval = event_is_approval_review(event)
-
-        if (
-            event_is_relevant_for_turn(event_name)
-            and event_updates_turn_owner(event_name)
-            and actor_login
-            and event_time
-        ):
-            last_relevant_actor = actor_login
-            last_relevant_at = event_time
-            last_relevant_was_approval = event_is_approval
-
-        if event_is_feedback(event_name) and actor_login and event_dt:
-            if event_is_approval:
-                # Approval should not block turn ownership and supersedes earlier
-                # feedback under the current heuristic.
-                unresolved_googler_feedback = []
-                continue
-            is_google = classify_google_side_actor(
-                login=actor_login,
-                membership_cache=membership_cache,
-                pr_author_login=pr_author_login,
-            )
-            if is_google:
-                unresolved_googler_feedback.append(event_dt)
-                continue
-
-        if event_is_resolution(event_name):
-            if unresolved_googler_feedback:
-                unresolved_googler_feedback.pop()
-            continue
-
-        if (
-            event_dt
-            and actor_login
-            and pr_author_login
-            and actor_login == pr_author_login
-            and event_is_author_response(event_name)
-        ):
-            # Only reviewer-visible author follow-ups count as "addressed" under
-            # this heuristic; branch updates alone do not.
-            unresolved_googler_feedback = [
-                feedback_dt
-                for feedback_dt in unresolved_googler_feedback
-                if feedback_dt > event_dt
-            ]
-
-    if unresolved_googler_feedback:
-        return False, last_relevant_actor, last_relevant_at
-
-    if not last_relevant_actor:
-        return None, None, None
-
-    if last_relevant_was_approval:
-        return True, last_relevant_actor, last_relevant_at
-
-    actor_is_google = classify_google_side_actor(
-        login=last_relevant_actor,
-        membership_cache=membership_cache,
-        pr_author_login=pr_author_login,
-    )
-    return (not actor_is_google), last_relevant_actor, last_relevant_at
+    state = (None, None, None)
+    for _, turn, actor, at in iter_turn_states(events, pr_author_login, membership_cache):
+        state = (turn, actor, at)
+    return state
 
 
-def process_pr(pr, membership_cache=None):
+def needs_history(record):
+    return (record["head_repo"] == FILTER_REPO and not record["is_draft"]
+            and bool(record["review_requested_at"]))
+
+
+def record_turns(record, events, author, membership_cache, histories):
+    """Seed the first turn from earlier activity and save changes until first close."""
+    start, stop = record["review_requested_at"], record["closed_at"]
+    # Events with the same timestamp have no elapsed time between them. Keep
+    # their final state, including any events before the recorded review start.
+    changes = {start: "unknown"}
+    sides = {True: "google", False: "xlsynth", None: "unknown"}
+    if not stop:
+        record.update(is_googles_turn=None, last_relevant_actor=None, last_relevant_at=None)
+    for at, turn, actor, actor_at in iter_turn_states(events, author, membership_cache):
+        if stop and at >= stop:
+            break
+        changes[max(at, start)] = sides[turn]
+        if not stop:
+            record.update(is_googles_turn=turn, last_relevant_actor=actor, last_relevant_at=actor_at)
+
+    history = []
+    for at, side in changes.items():
+        if not history or side != history[-1][1]:
+            history.append((at, side))
+    histories[int(record["pr_number"])] = history
+
+
+def process_pr(pr, membership_cache=None, *, histories=None):
     if membership_cache is None:
         membership_cache = {}
 
@@ -442,7 +426,10 @@ def process_pr(pr, membership_cache=None):
     ready_for_review_at = None
     first_review_at = None
 
-    events = fetch_all_events(pr_number, is_draft=is_draft, is_closed=bool(pr.get("closed_at")))
+    head_repo = ((pr.get("head") or {}).get("repo") or {}).get("full_name", "")
+    include_turns = histories is not None and head_repo == FILTER_REPO
+    events = fetch_all_events(pr_number, is_draft=is_draft, is_closed=bool(pr.get("closed_at")),
+                              include_turns=include_turns)
     for event in events:
         if event.get("event") == "closed" and closed_at is None:
             closed_at = event.get("created_at")
@@ -467,31 +454,18 @@ def process_pr(pr, membership_cache=None):
         else:
             review_requested_at = created_at
 
-    head = pr.get("head") or {}
-    repo = head.get("repo") or {}
-    head_repo = repo.get("full_name", "")
     pr_author_login = (pr.get("user") or {}).get("login", "")
-    is_googles_turn = None
-    last_relevant_actor = None
-    last_relevant_at = None
 
     # Determine the final 'closed_at' value and aggressively sanitize it.
     raw_closed_at = closed_at or pr.get("closed_at")
     final_closed_at = sanitize_field(raw_closed_at) if raw_closed_at else raw_closed_at
-
-    if not is_draft and not final_closed_at:
-        is_googles_turn, last_relevant_actor, last_relevant_at = get_turn_state(
-            events=events,
-            pr_author_login=pr_author_login,
-            membership_cache=membership_cache,
-        )
 
     # Assert that the 'closed_at' value contains no carriage returns or newlines.
     if final_closed_at:
         assert "\r" not in final_closed_at and "\n" not in final_closed_at, \
             f"closed_at field contains forbidden characters: {final_closed_at}"
 
-    return {
+    record = {
         "pr_number": pr_number,
         "head_repo": head_repo,
         "created_at": created_at,
@@ -500,10 +474,16 @@ def process_pr(pr, membership_cache=None):
         "review_requested_at": review_requested_at,
         "reviewing_internally_at": reviewing_internally_at,
         "closed_at": final_closed_at,
-        "last_relevant_actor": last_relevant_actor,
-        "last_relevant_at": last_relevant_at,
-        "is_googles_turn": is_googles_turn,
+        "last_relevant_actor": None,
+        "last_relevant_at": None,
+        "is_googles_turn": None,
     }
+    if histories is not None and needs_history(record):
+        record_turns(record, events, pr_author_login, membership_cache, histories)
+    elif not is_draft and not final_closed_at:
+        turn, actor, at = get_turn_state(events, pr_author_login, membership_cache)
+        record.update(is_googles_turn=turn, last_relevant_actor=actor, last_relevant_at=at)
+    return record
 
 
 def get_pr_landing_latency(record):
@@ -520,7 +500,7 @@ def get_pr_landing_latency(record):
         if closed_str:
             closed_time = datetime.strptime(closed_str, dt_format)
         else:
-            closed_time = datetime.utcnow()
+            closed_time = datetime.now(timezone.utc).replace(tzinfo=None)
         return (closed_time - review_time).total_seconds() / 3600
     except Exception as e:
         logging.warning(f"Failed to compute latency for PR #{record.get('pr_number')}: {e}")
@@ -558,6 +538,7 @@ def main():
     except FileNotFoundError:
         logging.info("CSV file not found. A new one will be created.")
 
+    histories = load_turns()
     prs = fetch_prs(args.max_pages)
     membership_cache: Dict[str, Optional[bool]] = {}
     updated_records = {}
@@ -565,33 +546,20 @@ def main():
     for idx, pr in enumerate(prs, start=1):
         remaining = total - idx
         pr_number = str(pr["number"])
-        # If record exists and the PR is not open, keep existing record.
-        if pr_number in all_records:
-            existing_record = all_records[pr_number]
-            if existing_record.get("closed_at"):
-                logging.info(
-                    f"Skipping PR #{pr_number} as it's already marked as closed in CSV. {remaining} PR(s) remaining."
-                )
-                updated_records[pr_number] = sanitize_record(existing_record)
-                continue
-            else:
-                existing_updated_at = sanitize_field(existing_record.get("pr_updated_at"))
-                latest_updated_at = sanitize_field(pr.get("updated_at"))
-                if existing_updated_at and latest_updated_at and existing_updated_at == latest_updated_at:
-                    logging.info(
-                        f"PR #{pr_number} unchanged since last scrape. Reusing cached row. {remaining} PR(s) remaining."
-                    )
-                    updated_records[pr_number] = sanitize_record(existing_record)
-                    continue
-                logging.info(
-                    f"PR #{pr_number} changed or missing update timestamp. Reprocessing. {remaining} PR(s) remaining."
-                )
-        else:
-            logging.info(f"Processing new PR #{pr_number}... {remaining} PR(s) remaining.")
-        record = process_pr(
-            pr,
-            membership_cache=membership_cache,
-        )
+        existing = all_records.get(pr_number)
+        updated_at = sanitize_field(pr.get("updated_at"))
+        if existing and (existing["closed_at"] or (updated_at and existing.get("pr_updated_at") == updated_at)):
+            # Restore missing histories without changing cached first-lifecycle timestamps.
+            cached = histories.get(int(pr_number))
+            if needs_history(existing) and (not cached or cached[0][0] != existing["review_requested_at"]):
+                events = fetch_all_events(pr["number"])
+                author = (pr.get("user") or {}).get("login", "")
+                record_turns(existing, events, author, membership_cache, histories)
+            updated_records[pr_number] = existing
+            continue
+
+        logging.info("Processing PR #%s. %s PR(s) remaining.", pr_number, remaining)
+        record = process_pr(pr, membership_cache=membership_cache, histories=histories)
         updated_records[pr_number] = record
         latency = get_pr_landing_latency(record)
         if latency is not None:
@@ -617,6 +585,7 @@ def main():
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(sanitized_records)
+    save_turns({int(n): histories[int(n)] for n, row in updated_records.items() if needs_history(row)})
     logging.info(f"Updated CSV file '{csv_file}' with {len(sanitized_records)} PR records.")
 
 

@@ -67,6 +67,66 @@ class TestProcessPR(unittest.TestCase):
 
 
 class TestTurnDetection(unittest.TestCase):
+    def test_review_request_assigns_turn_to_reviewer_and_keeps_requester_as_actor(self):
+        members = {"googler": False, "other_googler": False, "teammate": True}
+        for requester, reviewer, expected in [
+            ("googler", "other_googler", True),  # google/xls#5458
+            ("author", "googler", True),
+            ("googler", "teammate", False),
+            ("author", "teammate", False),
+        ]:
+            with self.subTest(requester=requester, reviewer=reviewer):
+                request = {
+                    "event": "review_requested",
+                    "created_at": "2023-01-01T12:00:00Z",
+                    "actor": {"login": requester},
+                    "requested_reviewer": {"login": reviewer},
+                }
+                self.assertEqual(
+                    accumulate_pr_data.get_turn_state([request], "author", members),
+                    (expected, requester, request["created_at"]),
+                )
+
+    def test_googler_handoff_preserves_unresolved_feedback(self):
+        events = [
+            {
+                "event": "review_submitted",
+                "state": "CHANGES_REQUESTED",
+                "created_at": "2023-01-01T12:00:00Z",
+                "actor": {"login": "googler"},
+            },
+            {
+                "event": "review_requested",
+                "created_at": "2023-01-01T12:10:00Z",
+                "actor": {"login": "googler"},
+                "requested_reviewer": {"login": "other_googler"},
+            },
+        ]
+        members = {"googler": False, "other_googler": False}
+        self.assertEqual(
+            accumulate_pr_data.get_turn_state(events, "author", members),
+            (False, "googler", events[-1]["created_at"]),
+        )
+
+    def test_later_activity_does_not_reuse_previous_reviewer(self):
+        request = {
+            "event": "review_requested",
+            "created_at": "2023-01-01T12:00:00Z",
+            "actor": {"login": "author"},
+            "requested_reviewer": {"login": "teammate"},
+        }
+        for activity in [
+            {"event": "review_requested", "requested_reviewer": None, "requested_team": {"slug": "reviewers"}},
+            {"event": "review_request_removed", "requested_reviewer": {"login": "teammate"}},
+            {"event": "commented"},
+        ]:
+            with self.subTest(event=activity["event"]):
+                followup = {**activity, "actor": {"login": "author"}, "created_at": "2023-01-01T12:10:00Z"}
+                self.assertEqual(
+                    accumulate_pr_data.get_turn_state([request, followup], "author", {"teammate": True}),
+                    (True, "author", followup["created_at"]),
+                )
+
     def test_latest_approval_means_googles_turn(self):
         events = [
             {
