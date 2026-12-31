@@ -11,10 +11,12 @@ import os
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Dict, Iterable, Optional, Tuple
 from urllib.parse import urljoin, urlsplit
 
 from pr_turns import FILTER_REPO, load_turns, save_turns
+from report_snapshot import META_FILE, write_csv_if_changed, write_snapshot_timestamp
 
 def parse_bool_field(raw_value):
     if raw_value is None:
@@ -208,7 +210,7 @@ def fetch_all_events(pr_number, *, is_draft=False, is_closed=False, include_turn
         merged.append(event)
         existing_keys.add(key)
 
-    return sorted(merged, key=lambda event: parse_event_time(event) or datetime.max)
+    return sorted(merged, key=lambda event: parse_utc_time(event.get("created_at")) or datetime.max)
 
 
 def is_xlsynth_org_member(login: str, membership_cache: Dict[str, Optional[bool]]) -> Optional[bool]:
@@ -265,12 +267,11 @@ def extract_actor_login(event: dict) -> Optional[str]:
     return None
 
 
-def parse_event_time(event: dict) -> Optional[datetime]:
-    created_at = event.get("created_at")
-    if not created_at:
+def parse_utc_time(value: Optional[str]) -> Optional[datetime]:
+    if not value:
         return None
     try:
-        return datetime.strptime(created_at, "%Y-%m-%dT%H:%M:%SZ")
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
     except ValueError:
         return None
 
@@ -339,7 +340,7 @@ def iter_turn_states(
 
     for event in events:
         name = event.get("event", "")
-        if parse_event_time(event) is None:
+        if parse_utc_time(event.get("created_at")) is None:
             continue
         if event_is_resolution(name):
             unresolved_feedback = max(0, unresolved_feedback - 1)
@@ -394,10 +395,14 @@ def record_turns(record, events, author, membership_cache, histories):
     start, stop = record["review_requested_at"], record["closed_at"]
     # Events with the same timestamp have no elapsed time between them. Keep
     # their final state, including any events before the recorded review start.
-    changes = {start: "unknown"}
+    # Opening a non-draft PR is an author handoff when no request or ready
+    # event was recorded. Explicit activity at the same time takes precedence.
+    at_open = start == record.get("created_at")
+    changes = {start: "google" if at_open else "unknown"}
     sides = {True: "google", False: "xlsynth", None: "unknown"}
     if not stop:
-        record.update(is_googles_turn=None, last_relevant_actor=None, last_relevant_at=None)
+        record.update(is_googles_turn=True if at_open else None,
+                      last_relevant_actor=None, last_relevant_at=None)
     for at, turn, actor, actor_at in iter_turn_states(events, author, membership_cache):
         if stop and at >= stop:
             break
@@ -412,7 +417,7 @@ def record_turns(record, events, author, membership_cache, histories):
     histories[int(record["pr_number"])] = history
 
 
-def process_pr(pr, membership_cache=None, *, histories=None):
+def process_pr(pr, membership_cache=None, *, histories=None, first_closed_at=None):
     if membership_cache is None:
         membership_cache = {}
 
@@ -422,7 +427,7 @@ def process_pr(pr, membership_cache=None, *, histories=None):
     is_draft = bool(pr.get("draft", False))
     review_requested_at = None
     reviewing_internally_at = None
-    closed_at = None
+    closed_at = first_closed_at
     ready_for_review_at = None
     first_review_at = None
 
@@ -431,8 +436,10 @@ def process_pr(pr, membership_cache=None, *, histories=None):
     events = fetch_all_events(pr_number, is_draft=is_draft, is_closed=bool(pr.get("closed_at")),
                               include_turns=include_turns)
     for event in events:
-        if event.get("event") == "closed" and closed_at is None:
-            closed_at = event.get("created_at")
+        if closed_at and (event.get("created_at") or "") >= closed_at:
+            break
+        if event.get("event") == "closed":
+            closed_at = event.get("created_at") or closed_at
             break  # Only use events from the first lifecycle
         if event.get("event") == "review_requested" and review_requested_at is None:
             review_requested_at = event.get("created_at")
@@ -445,14 +452,12 @@ def process_pr(pr, membership_cache=None, *, histories=None):
             if label == "reviewing internally" and reviewing_internally_at is None:
                 reviewing_internally_at = event.get("created_at")
 
-    # Fallback: if no explicit review requested event and PR is not a draft, then:
-    if not review_requested_at and not pr.get("draft", False):
-        if ready_for_review_at:
-            review_requested_at = ready_for_review_at
-        elif first_review_at:
-            review_requested_at = first_review_at
-        else:
-            review_requested_at = created_at
+    if not review_requested_at and not is_draft:
+        # For XLSynth PRs a first review (often approval) is a response, so
+        # using it as the handoff would discard the wait for that response.
+        review_requested_at = ready_for_review_at or (
+            created_at if head_repo == FILTER_REPO else first_review_at or created_at
+        )
 
     pr_author_login = (pr.get("user") or {}).get("login", "")
 
@@ -518,12 +523,14 @@ def sanitize_record(record):
             for key, val in record.items()}
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Accumulate GitHub PR data.")
-    parser.add_argument("--max-pages", type=int, default=None, help="Limit the number of PR pages to fetch for testing.")
-    args = parser.parse_args()
+    parser.add_argument("--max-pages", type=int, help="Preview this many PR pages without writing any files.")
+    args = parser.parse_args(argv)
+    if args.max_pages is not None and args.max_pages < 1:
+        parser.error("--max-pages must be positive")
 
-    csv_file = "pr_data.csv"
+    csv_file = Path("pr_data.csv")
     all_records = {}
     try:
         with open(csv_file, "r", newline="") as f:
@@ -548,7 +555,15 @@ def main():
         pr_number = str(pr["number"])
         existing = all_records.get(pr_number)
         updated_at = sanitize_field(pr.get("updated_at"))
-        if existing and (existing["closed_at"] or (updated_at and existing.get("pr_updated_at") == updated_at)):
+        # Legacy closed rows sometimes predate both draft flags and review
+        # starts. Refresh those rows once, retaining the first closure cutoff.
+        missing_start = (
+            existing and existing["head_repo"] == FILTER_REPO and not existing["is_draft"]
+            and parse_utc_time(existing.get("review_requested_at")) is None
+        )
+        if existing and not missing_start and (
+            existing["closed_at"] or (updated_at and existing.get("pr_updated_at") == updated_at)
+        ):
             # Restore missing histories without changing cached first-lifecycle timestamps.
             cached = histories.get(int(pr_number))
             if needs_history(existing) and (not cached or cached[0][0] != existing["review_requested_at"]):
@@ -559,34 +574,30 @@ def main():
             continue
 
         logging.info("Processing PR #%s. %s PR(s) remaining.", pr_number, remaining)
-        record = process_pr(pr, membership_cache=membership_cache, histories=histories)
+        record = process_pr(pr, membership_cache=membership_cache, histories=histories,
+                            first_closed_at=existing["closed_at"] if missing_start else None)
         updated_records[pr_number] = record
         latency = get_pr_landing_latency(record)
         if latency is not None:
             logging.info(f"PR #{pr_number} latency from review requested to closed: {latency:.2f} hours")
 
-    # Before writing, sanitize every record as a last pass.
-    sanitized_records = [sanitize_record(rec) for rec in updated_records.values()]
-    # Write all updated records to CSV (rewrite entire file) using newline=""
-    with open(csv_file, "w", newline="") as csvfile:
-        fieldnames = [
-            "pr_number",
-            "head_repo",
-            "created_at",
-            "pr_updated_at",
-            "is_draft",
-            "review_requested_at",
-            "reviewing_internally_at",
-            "closed_at",
-            "last_relevant_actor",
-            "last_relevant_at",
-            "is_googles_turn",
-        ]
-        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(sanitized_records)
-    save_turns({int(n): histories[int(n)] for n, row in updated_records.items() if needs_history(row)})
-    logging.info(f"Updated CSV file '{csv_file}' with {len(sanitized_records)} PR records.")
+    if args.max_pages is not None:
+        logging.info("Previewed %d PRs. No files written.", len(updated_records))
+        return
+
+    fields = [
+        "pr_number", "head_repo", "created_at", "pr_updated_at", "is_draft",
+        "review_requested_at", "reviewing_internally_at", "closed_at",
+        "last_relevant_actor", "last_relevant_at", "is_googles_turn",
+    ]
+    records = (sanitize_record(rec) for rec in updated_records.values())
+    rows = ([rec.get(field) for field in fields] for rec in records)
+    active = {int(n): histories[int(n)] for n, row in updated_records.items() if needs_history(row)}
+    data_changed = write_csv_if_changed(csv_file, fields, rows)
+    turns_changed = save_turns(active)
+    if data_changed or turns_changed or not META_FILE.exists():
+        write_snapshot_timestamp()
+    logging.info("Collected %d PRs and %d turn histories.", len(updated_records), len(active))
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@
 import csv
 from pathlib import Path
 
+from report_snapshot import write_csv_if_changed
+
 
 FILTER_REPO = "xlsynth/xlsynth"
 TURNS_FILE = Path("pr_turns.csv")
@@ -24,10 +26,10 @@ def load_turns():
     return histories
 
 
-def save_turns(histories):
-    with TURNS_FILE.open("w", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(["pr_number", "started_at", "side"])
-        for number in sorted(histories, reverse=True):
-            for start, side in histories[number]:
-                writer.writerow([number, start, side])
+def save_turns(histories) -> bool:
+    rows = (
+        (number, start, side)
+        for number in sorted(histories, reverse=True)
+        for start, side in histories[number]
+    )
+    return write_csv_if_changed(TURNS_FILE, ["pr_number", "started_at", "side"], rows)

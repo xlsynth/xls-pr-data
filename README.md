@@ -8,15 +8,23 @@ Each box shows how much time PRs spent on **Google’s turn** across all rounds 
 
 ![Monthly time waiting on Google, with full-cycle medians and open PRs shown separately](pr_delays.png)
 
-The clock starts at the first review request. If none was recorded, we use when the PR was marked ready, first reviewed, or opened, in that order. We omit historical rows with no recorded start. Starts before 9 a.m. or after noon Pacific move to 9 a.m. the next weekday. We apply that adjustment once per PR. Nights and weekends count, and closing before the adjusted start gives zero hours.
+The clock starts at the **first review request**. If there was no request, we use the first time the PR was marked ready for review. If neither event exists, we treat opening a non-draft PR as the handoff to Google. This estimate can include time before a reviewer was notified. Starting at the first review would miss the wait for that response, which was often an approval on older PRs.
+
+Starts before 9 a.m. or after noon Pacific move to 9 a.m. the next weekday. We apply that adjustment once per PR. Nights and weekends count, and closing before the adjusted start gives zero hours.
 
 We infer [whose turn it is](#links-to-xlsynth-prs-by-month) from GitHub activity. Time with unknown ownership counts only toward the full cycle. The vertical scale compresses long waits while preserving zero. We compute quartiles in hours before scaling.
 
 ### Exploring the report
 
-Download the report artifact from a recent [updater run](https://github.com/xlsynth/xls-pr-data/actions/workflows/update_pr_data.yml) that published data and open `pr_delays.html` to filter by year and inspect individual PR handoffs. To generate the same offline view from the checked-in CSVs, run `python plot_pr_delays.py --html pr_delays.html`. Pass the CSV snapshot's ISO 8601 timestamp to `--as-of` to reproduce that report's open waits. This option uses the open and closed states in the CSV.
+Download the report artifact from a recent [updater run](https://github.com/xlsynth/xls-pr-data/actions/workflows/update_pr_data.yml) that published data and open `pr_delays.html` to filter by year and inspect individual PR handoffs. To generate the same offline view locally, install the dependencies with `python -m pip install -r requirements.txt` and run `python plot_pr_delays.py --html pr_delays.html`.
 
-To refresh the data, set `GITHUB_TOKEN` and run `python update_all.py`. The collector caches lifecycle timestamps in `pr_data.csv` and turn changes in `pr_turns.csv`. Each history begins at the recorded review start. The plot clips the intervals to the adjusted start and first closure or report time. Unchanged PRs reuse their histories.
+Both plots and the offline report use the UTC cutoff in [pr_data_meta.json](pr_data_meta.json). It advances when the lifecycle data in `pr_data.csv` or the turn history in `pr_turns.csv` changes. Rebuilding a snapshot later preserves the open waits. To try another cutoff, pass an ISO 8601 timestamp to `plot_pr_delays.py --as-of`. The open and closed states still come from the CSV.
+
+### Refreshing the data
+
+Set `GITHUB_TOKEN` for GitHub API access. Run `python accumulate_pr_data.py --max-pages 1` to preview one page without writing files. Run `python update_all.py` to refresh the full dataset, both plots, the offline report and the links below. Unchanged PRs reuse their cached histories.
+
+The optional [Piper commit export](piper_commits.csv) is independent of the PR reports. To refresh it from a full local checkout of `google/xls`, run `python accumulate_piper_commits.py --repo /path/to/google/xls` or add `--piper-repo /path/to/google/xls` to `update_all.py`. The scheduled PR updater leaves this file alone.
 
 ### PRs opened by month
 

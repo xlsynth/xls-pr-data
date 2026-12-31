@@ -91,7 +91,6 @@ def test_render_monthly_delays_and_open_ages(tmp_path, monkeypatch):
         "6,xlsynth/xlsynth,,2026-02-19T17:00:00Z,,,false\n"
         "7,xlsynth/xlsynth,,2026-02-19T17:00:00Z,,,true\n"
         "8,other/fork,,2026-02-19T17:00:00Z,,,false\n"
-        "9,xlsynth/xlsynth,,invalid,,2026-02-19T17:00:00Z,false\n"
     )
     (tmp_path / "pr_turns.csv").write_text(
         "pr_number,started_at,side\n"
@@ -160,8 +159,21 @@ def test_render_one_open_pr_without_draft_column(tmp_path, monkeypatch):
     assert list(points[0].get_ydata()) == [43 * 24]
 
 
+@pytest.mark.parametrize("start", ["", "invalid"])
+def test_invalid_start_cannot_silently_drop_a_pr(tmp_path, monkeypatch, start):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "pr_data.csv").write_text(
+        "pr_number,head_repo,review_requested_at,closed_at\n"
+        f"9,xlsynth/xlsynth,{start},2026-02-19T17:00:00Z\n"
+    )
+    with pytest.raises(ValueError, match="review start for PR #9"):
+        main(as_of="2026-02-20T17:00:00Z")
+    assert not (tmp_path / "pr_delays.png").exists()
+
+
 def test_missing_turn_history_rejects_incomplete_report(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "pr_data_meta.json").write_text('{"last_scrape":"2026-02-20T17:00:00Z"}')
     (tmp_path / "pr_data.csv").write_text(
         "pr_number,head_repo,created_at,review_requested_at,reviewing_internally_at,closed_at\n"
         "1,xlsynth/xlsynth,2026-01-08T16:00:00Z,2026-01-08T17:00:00Z,,2026-01-10T18:00:00Z\n"

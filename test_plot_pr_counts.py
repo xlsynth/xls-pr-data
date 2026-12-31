@@ -23,3 +23,9 @@ def test_count_prs_by_month():
     # Expected: 2 PRs in 2023-01 and 3 PRs in 2023-02
     assert counts.loc["2023-01"] == 2
     assert counts.loc["2023-02"] == 3
+
+
+def test_count_includes_empty_months_across_year_boundary():
+    df = pd.DataFrame({"created_at": pd.to_datetime(["2025-12-15", "2026-02-01"], utc=True)})
+    assert count_prs_by_month(df).to_dict() == {"2025-12": 1, "2026-01": 0, "2026-02": 1}
+    assert count_prs_by_month(df.iloc[:0]).empty

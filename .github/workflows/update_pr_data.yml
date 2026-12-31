@@ -62,6 +62,7 @@ jobs:
           path: |
             pr_data.csv
             pr_turns.csv
+            pr_data_meta.json
             pr_delays.png
             pr_delays.html
             pr_counts.png
@@ -117,7 +118,7 @@ jobs:
           archives=("$RUNNER_TEMP/pr-report/"*)
           [[ ${#archives[@]} -eq 1 && -f "${archives[0]}" ]]
           # Stream only the expected files into the checkout. Archive paths never select a destination.
-          reports=(pr_data.csv pr_turns.csv pr_delays.png pr_counts.png README.md)
+          reports=(pr_data.csv pr_turns.csv pr_data_meta.json pr_delays.png pr_counts.png README.md)
           for file in "${reports[@]}"; do
             unzip -p "${archives[0]}" "$file" > "$file"
           done

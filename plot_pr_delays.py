@@ -17,8 +17,8 @@ from matplotlib.ticker import NullLocator
 import pandas as pd
 import pytz
 
-from plot_pr_counts import load_metadata_timestamp
 from pr_turns import FILTER_REPO, TURNS_FILE, load_turns
+from report_snapshot import load_metadata_timestamp
 
 # Global constants for allowed thresholds
 BUSINESS_START = time(9, 0)          # Business start when review can begin
@@ -186,7 +186,7 @@ def plot_monthly_latency(rows, as_of, output, year=None):
 
     fig.text(0.023, 0.925, "Estimated time waiting on Google", fontsize=23, color=INK, weight="bold")
     fig.text(0.023, 0.865,
-             "For each PR, we add up Google’s turns from the adjusted review request to first closure. "
+             "For each PR, we add up Google’s turns from the adjusted start to first closure. "
              "The full cycle includes both sides.",
              fontsize=13.5, color=INK)
     fig.text(0.023, 0.807,
@@ -208,15 +208,17 @@ def plot_monthly_latency(rows, as_of, output, year=None):
         loc="center right", bbox_to_anchor=(0.986, 0.937), frameon=False, ncol=5,
         fontsize=11, labelcolor=INK, handlelength=1.3, handletextpad=0.55, columnspacing=1.25,
     )
-    fig.add_artist(Line2D([0.023, 0.98], [0.094, 0.094], linewidth=0.9, color=GRID,
+    fig.add_artist(Line2D([0.023, 0.98], [0.108, 0.108], linewidth=0.9, color=GRID,
                           transform=fig.transFigure))
-    fig.text(0.023, 0.055,
-             "Starts before 9 am or after noon Pacific move to 9 am the next weekday. "
-             "Nights and weekends count once the clock starts.",
+    fig.text(0.023, 0.072,
+             "The clock starts at the first review request. We fall back to the ready-for-review time, then to the PR’s opening time.",
              fontsize=12, color=INK)
-    fig.text(0.023, 0.018, f"{FILTER_REPO} → google/xls    •    Non-draft PRs by UTC month of first closure, "
+    fig.text(0.023, 0.042,
+             "Starts before 9 am or after noon Pacific move to 9 am the next weekday. Nights and weekends count once the clock starts.",
+             fontsize=12, color=INK)
+    fig.text(0.023, 0.012, f"{FILTER_REPO} → google/xls    •    Non-draft PRs by UTC month of first closure, "
              "with or without a merge.", fontsize=11.5, color=MUTED)
-    fig.text(0.979, 0.018, "The vertical scale compresses long waits.",
+    fig.text(0.979, 0.012, "The vertical scale compresses long waits.",
              ha="right", fontsize=11.5, color=MUTED)
     fig.savefig(output)
     plt.close(fig)
@@ -247,7 +249,8 @@ def load_samples(as_of):
     for pr in df.itertuples():
         requested = pd.to_datetime(pr.review_requested_at, utc=True, errors="coerce")
         if pd.isna(requested):
-            continue
+            raise ValueError(f"Missing or invalid review start for PR #{pr.pr_number}. "
+                             "Run accumulate_pr_data.py to refresh the report.")
         history = histories.get(pr.pr_number)
         if not history or pd.Timestamp(history[0][0]) != requested:
             raise ValueError(f"Missing or stale {TURNS_FILE} history for PR #{pr.pr_number}. "

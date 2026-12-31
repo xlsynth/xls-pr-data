@@ -20,33 +20,18 @@ Requirements: ``pandas`` and ``matplotlib`` which are already declared in
 
 from __future__ import annotations
 
-import os
-import json
+from datetime import datetime
 from pathlib import Path
-from datetime import datetime, timezone
 
 import pandas as pd
 import matplotlib.pyplot as plt
 
 from pr_turns import FILTER_REPO
+from report_snapshot import load_metadata_timestamp
 
 
 CSV_FILE = Path("pr_data.csv")
-META_FILE = Path("pr_data_meta.json")
 PLOT_FILE = Path("pr_counts.png")
-
-
-def load_metadata_timestamp() -> datetime:
-    """Return the timestamp of the last data scrape for annotation purposes."""
-    if META_FILE.exists():
-        try:
-            with META_FILE.open() as f:
-                meta = json.load(f)
-            return pd.to_datetime(meta.get("last_scrape"), utc=True).to_pydatetime()
-        except Exception:
-            pass
-    # Fallback – use current UTC time.
-    return datetime.now(timezone.utc)
 
 
 def prepare_dataframe() -> pd.DataFrame:
@@ -75,6 +60,10 @@ def count_prs_by_month(df: pd.DataFrame) -> pd.Series:
         .value_counts()
         .sort_index()
     )
+    # Keep the time axis continuous across months without any openings.
+    if not counts.empty:
+        months = pd.period_range(counts.index[0], counts.index[-1], freq="M")
+        counts = counts.reindex(months, fill_value=0)
     # Convert PeriodIndex to string so matplotlib treats them as nominal labels.
     counts.index = counts.index.astype(str)
     return counts
@@ -96,6 +85,7 @@ def make_plot(counts: pd.Series, data_timestamp: datetime) -> None:
     plt.xticks(rotation=45, ha="right")
     plt.tight_layout()
     plt.savefig(PLOT_FILE)
+    plt.close()
     print(f"Plot saved as {PLOT_FILE}")
 
 
