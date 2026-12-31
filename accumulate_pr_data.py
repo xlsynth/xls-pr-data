@@ -358,6 +358,7 @@ def get_turn_state(
     last_relevant_actor = None
     last_relevant_at = None
     last_relevant_was_approval = False
+    last_requested_reviewer = None
 
     for event in events:
         event_name = event.get("event", "")
@@ -375,6 +376,12 @@ def get_turn_state(
             last_relevant_actor = actor_login
             last_relevant_at = event_time
             last_relevant_was_approval = event_is_approval
+            # Keep the requester as the recorded actor, but the named reviewer
+            # owns the next action, even when both are on the same side.
+            last_requested_reviewer = (
+                (event.get("requested_reviewer") or {}).get("login")
+                if event_name == "review_requested" else None
+            )
 
         if event_is_feedback(event_name) and actor_login and event_dt:
             if event_is_approval:
@@ -419,6 +426,14 @@ def get_turn_state(
 
     if last_relevant_was_approval:
         return True, last_relevant_actor, last_relevant_at
+
+    if last_requested_reviewer:
+        reviewer_is_google = classify_google_side_actor(
+            login=last_requested_reviewer,
+            membership_cache=membership_cache,
+            pr_author_login=pr_author_login,
+        )
+        return reviewer_is_google, last_relevant_actor, last_relevant_at
 
     actor_is_google = classify_google_side_actor(
         login=last_relevant_actor,
